@@ -29,8 +29,10 @@
   #progress{position:fixed;top:0;left:0;height:3px;background:var(--accent);width:0%;z-index:100}
 
   /* Preloader — light, big readable percentage counter */
-  #preloader{position:fixed;inset:0;z-index:300;background:#F8FAFC;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .55s ease,visibility .55s}
+  #preloader{position:fixed;inset:0;z-index:300;background:#F8FAFC;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .55s ease,visibility .55s;animation:plAutoHide .55s ease 2.6s forwards}
   #preloader.done{opacity:0;visibility:hidden;pointer-events:none}
+  /* Pure-CSS escape hatch: the preloader hides itself even if every script fails */
+  @keyframes plAutoHide{to{opacity:0;visibility:hidden;pointer-events:none}}
   #preloader .pl-pct{font-size:clamp(64px,14vw,104px);font-weight:800;line-height:1;color:var(--text);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
   #preloader .pl-pct span{color:var(--accent)}
   #preloader .pl-line{font-size:14px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:var(--muted);text-align:center;padding-left:.3em}
@@ -39,7 +41,6 @@
   #preloader .pl-bar i{display:block;height:100%;width:0%;background:var(--accent);border-radius:99px;transition:width .12s linear}
   #preloader .pl-skip{margin-top:10px;background:#fff;border:1px solid #CBD5E1;border-radius:9px;color:var(--muted);font-family:inherit;font-size:13px;font-weight:600;letter-spacing:.06em;padding:10px 20px;cursor:pointer}
   #preloader .pl-skip:hover{color:var(--accent);border-color:var(--accent)}
-  body.loading{overflow:hidden}
 
   /* Nav — sticky, logo left / links centre / Let's Talk pill right */
   header{position:fixed;top:0;left:0;right:0;z-index:90;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);background:rgba(255,255,255,.88);border-bottom:1px solid var(--line)}
@@ -310,7 +311,7 @@
   }
 </style>
 </head>
-<body class="loading">
+<body>
 <div id="preloader" role="status" aria-label="Loading portfolio">
   <div class="pl-pct"><span id="plNum">0</span>%</div>
   <div class="pl-line" style="letter-spacing:.06em;text-transform:none;font-size:17px">Harshit Gupta</div>
@@ -319,6 +320,17 @@
   <button class="pl-skip" id="plSkip" type="button">Skip →</button>
 </div>
 <noscript><style>#preloader{display:none}body{overflow:auto}</style></noscript>
+<script>
+/* Safety net: if the main script at the end of the page fails or stalls,
+   this independent timer still removes the preloader so no visitor gets stuck. */
+setTimeout(function(){
+  var p = document.getElementById("preloader");
+  if(p){
+    p.classList.add("done");
+    setTimeout(function(){ if(p.parentNode) p.parentNode.removeChild(p); }, 650);
+  }
+}, 2000);
+</script>
 <div id="progress" aria-hidden="true"></div>
 
 <header>
@@ -631,19 +643,19 @@
   if(reduced){
     setTimeout(finishPreloader, 250);
   } else {
-    var plStart = null, PL_DUR = 1400;
-    function plStep(ts){
-      if(plDone) return;
-      if(!plStart) plStart = ts;
-      var p = Math.min((ts-plStart)/PL_DUR, 1);
+    /* Timer-based counter (not requestAnimationFrame): rAF is paused in many
+       mobile webviews and background tabs, which froze this counter at 0%. */
+    var plStart = Date.now(), PL_DUR = 1100;
+    var plTimer = setInterval(function(){
+      if(plDone){ clearInterval(plTimer); return; }
+      var p = Math.min((Date.now()-plStart)/PL_DUR, 1);
       var eased = 1 - Math.pow(1-p, 3);
       var val = Math.round(eased*100);
       if(plNum) plNum.textContent = val;
       if(plBar) plBar.style.width = val + "%";
-      if(p < 1) requestAnimationFrame(plStep); else finishPreloader();
-    }
-    requestAnimationFrame(plStep);
-    setTimeout(finishPreloader, 2200); /* hard cap — never trap the visitor */
+      if(p >= 1){ clearInterval(plTimer); finishPreloader(); }
+    }, 30);
+    setTimeout(finishPreloader, 1900); /* hard cap — never trap the visitor */
   }
 
   /* Scroll progress + reveal + counters */
@@ -660,7 +672,7 @@
     if(reduced){ node.textContent = target.toFixed(dec); } else { requestAnimationFrame(step); }
   }
   var counted = new WeakSet();
-  var io = new IntersectionObserver(function(entries){
+  var io = ("IntersectionObserver" in window) ? new IntersectionObserver(function(entries){
     entries.forEach(function(e){
       if(e.isIntersecting){
         e.target.classList.add("in");
@@ -668,8 +680,8 @@
         io.unobserve(e.target);
       }
     });
-  }, {threshold:.05, rootMargin:"0px 0px 120px 0px"});
-  document.querySelectorAll(".rv").forEach(function(n){ io.observe(n); });
+  }, {threshold:.05, rootMargin:"0px 0px 120px 0px"}) : null;
+  document.querySelectorAll(".rv").forEach(function(n){ if(io){ io.observe(n); } else { n.classList.add("in"); } });
   /* Safety: never leave content hidden if the viewport never scrolls through it */
   setTimeout(function(){ document.querySelectorAll(".rv:not(.in)").forEach(function(n){ n.classList.add("in"); }); }, 4000);
   document.querySelectorAll(".hero [data-count]").forEach(function(n){ if(!counted.has(n)){ counted.add(n); animateCount(n); } });
